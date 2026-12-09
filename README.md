@@ -16,6 +16,10 @@ Implemented for use in converting PDM to PCM.
 cic-fixed works with no_std by default.
 No setup is needed.  
 
+## MSRV
+
+Rust 1.88 or later.
+
 ## PDM to PCM
 
 For PDM to PCM conversion, pass whole decimation frames to `process_block`.

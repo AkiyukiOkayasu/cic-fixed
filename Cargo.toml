@@ -9,7 +9,7 @@ keywords = ["cic", "filter", "no-std", "embedded"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/AkiyukiOkayasu/cic-fixed"
 readme = "README.md"
-rust-version = "1.68.2"
+rust-version = "1.88"
 
 [dependencies]
 

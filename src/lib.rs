@@ -129,8 +129,8 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
         debug_assert_eq!(self.countdown, M, "process_block requires a frame boundary");
 
         let mut written = 0;
-        for (frame, out) in input.chunks_exact(M).zip(output.iter_mut()) {
-            let frame: &[i32; M] = frame.try_into().expect("chunk size is M");
+        let (frames, _) = input.as_chunks::<M>();
+        for (frame, out) in frames.iter().zip(output.iter_mut()) {
             let integrated = integrate_frame(&mut self.integrators, frame);
             *out = differentiate(&mut self.differentiators, integrated);
             written += 1;
