@@ -482,4 +482,82 @@ mod tests {
         let filter = CicDecimationFilter::<5, 2>::new();
         assert_eq!(filter.bit_growth(), 6);
     }
+
+    #[test]
+    fn matches_v0_5_1_golden_vector() {
+        let mut state = 0x1234_5678u32;
+        let input: Vec<i32> = (0..64 * 8)
+            .map(|_| {
+                state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                if state & 0x8000_0000 != 0 {
+                    1
+                } else {
+                    -1
+                }
+            })
+            .collect();
+        let expected = [
+            212344, -2011878, -19688846, -15818466, 9868782, 19561284, -128362378, -185532206,
+        ];
+
+        let mut filter = CicDecimationFilter::<64, 5>::new();
+        let mut output = [0; 8];
+        assert_eq!(filter.process_block(&input, &mut output), 8);
+        assert_eq!(output, expected);
+
+        let mut filter = CicDecimationFilter::<64, 5>::new();
+        let mut actual = Vec::new();
+        for &x in &input {
+            if let Some(y) = filter.process_sample(x) {
+                actual.push(y);
+            }
+        }
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn block_matches_sample_on_full_range_input() {
+        fn check<const M: usize, const N: usize>() {
+            let specials = [
+                i32::MIN,
+                i32::MAX,
+                0,
+                1,
+                -1,
+                i32::MIN + 1,
+                i32::MAX - 1,
+                123_456_789,
+                -987_654_321,
+                42,
+            ];
+            let mut state = 0x9e37_79b9u32;
+            let input: Vec<i32> = (0..M * 32)
+                .map(|i| {
+                    if i < specials.len() {
+                        specials[i]
+                    } else {
+                        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        state as i32
+                    }
+                })
+                .collect();
+
+            let mut by_sample = CicDecimationFilter::<M, N>::new();
+            let mut expected = Vec::new();
+            for &x in &input {
+                if let Some(y) = by_sample.process_sample(x) {
+                    expected.push(y);
+                }
+            }
+
+            let mut by_block = CicDecimationFilter::<M, N>::new();
+            let mut actual = vec![0; input.len() / M];
+            assert_eq!(by_block.process_block(&input, &mut actual), actual.len());
+            assert_eq!(actual, expected);
+        }
+
+        check::<3, 2>();
+        check::<7, 3>();
+        check::<64, 5>();
+    }
 }
