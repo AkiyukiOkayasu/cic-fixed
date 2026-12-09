@@ -25,7 +25,15 @@
 //! [`CicDecimationFilter::process_sample`] for every bit.
 //! It removes the per-sample decimation branch and keeps the integrator state in registers.
 //!
+//! ## Input and output
+//!
+//! Input samples are `i32`. Convert each PDM bit to -1 or 1 before filtering.
+//! The filter output is scaled by M^N, so a PDM stream mapped to -1/+1 has an output
+//! range of +/-M^N. Shift the result to the target PCM word width.
+//! Arithmetic wraps on overflow; choose M and N so the output range fits in `i32`.
+//!
 #![cfg_attr(not(test), no_std)]
+#![deny(missing_docs)]
 
 /// CIC decimation filter.  
 /// - `M` - Decimation factor  
@@ -61,12 +69,13 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
     ///
     /// # Arguments
     ///
-    /// * `input` - The input to filter.
+    /// * `input` - The input sample. Map PDM bits to -1 or 1.
     ///
     /// # Returns
     ///
     /// `Some(output)` once every `M` input samples, otherwise `None`.
     /// The output range is Input range * (M^N). For example, if Input range is +/-1, M is 4, and N is 2, the output range is +/-16.
+    /// Arithmetic wraps on overflow.
     #[inline]
     #[must_use]
     pub fn process_sample(&mut self, input: i32) -> Option<i32> {
@@ -137,6 +146,15 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
     ///
     /// M is the decimation factor and N is the number of stages.
     /// This is an upper bound that is exact when M is a power of two.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cic_fixed::CicDecimationFilter;
+    ///
+    /// let filter = CicDecimationFilter::<64, 3>::new();
+    /// assert_eq!(filter.bit_growth(), 18);
+    /// ```
     #[must_use]
     pub const fn bit_growth(&self) -> u32 {
         M.next_power_of_two().ilog2() * N as u32
@@ -347,6 +365,45 @@ mod tests {
     }
 
     #[test]
+    fn single_stage_block() {
+        let mut filter = CicDecimationFilter::<4, 1>::new();
+        let input = [1, 2, 3, 4, -1, -2, -3, -4];
+        let mut output = [0; 2];
+        assert_eq!(filter.process_block(&input, &mut output), 2);
+        assert_eq!(output, [10, -10]);
+    }
+
+    #[test]
+    fn block_can_follow_whole_frame_sample() {
+        let mut by_block = CicDecimationFilter::<4, 2>::new();
+        let mut reference = CicDecimationFilter::<4, 2>::new();
+        let input = [1, 2, 3, 4, 5, 6, 7, 8];
+
+        let mut expected = [0; 2];
+        assert_eq!(reference.process_block(&input, &mut expected), 2);
+
+        for &x in &input[..4] {
+            let _ = by_block.process_sample(x);
+        }
+        let mut actual = [0; 1];
+        assert_eq!(by_block.process_block(&input[4..], &mut actual), 1);
+        assert_eq!(actual[0], expected[1]);
+    }
+
+    #[test]
+    fn empty_block_is_noop() {
+        let mut filter = CicDecimationFilter::<4, 2>::new();
+        let empty_in: [i32; 0] = [];
+        let mut empty_out: [i32; 0] = [];
+        assert_eq!(filter.process_block(&empty_in, &mut empty_out), 0);
+
+        assert_eq!(filter.process_sample(2), None);
+        assert_eq!(filter.process_sample(2), None);
+        assert_eq!(filter.process_sample(2), None);
+        assert_eq!(filter.process_sample(2), Some(20));
+    }
+
+    #[test]
     #[cfg(debug_assertions)]
     #[should_panic(expected = "process_block requires a frame boundary")]
     fn process_block_requires_frame_boundary() {
@@ -363,6 +420,14 @@ mod tests {
         for _ in 0..1000 {
             let _ = filter.process_sample(i32::MAX);
         }
+    }
+
+    #[test]
+    fn block_overflow_test() {
+        let mut filter = CicDecimationFilter::<4, 2>::new();
+        let input = [i32::MAX; 64];
+        let mut output = [0; 16];
+        assert_eq!(filter.process_block(&input, &mut output), 16);
     }
 
     // 出力範囲のテスト
@@ -409,5 +474,12 @@ mod tests {
 
         let filter = CicDecimationFilter::<3, 2>::new();
         assert_eq!(filter.bit_growth(), 4);
+
+        let filter = CicDecimationFilter::<1, 1>::new();
+        assert_eq!(filter.bit_growth(), 0);
+
+        // 5^2 = 25 needs 5 bits; the formula reports the power-of-two upper bound.
+        let filter = CicDecimationFilter::<5, 2>::new();
+        assert_eq!(filter.bit_growth(), 6);
     }
 }

@@ -23,6 +23,9 @@ The block path removes the per-sample decimation branch and keeps the integrator
 which roughly halves the Cortex-M0+ instructions per input sample for M=64, N=5
 compared with calling `process_sample` for every bit.
 
+Input samples are `i32`. Convert each PDM bit to -1 or 1 before filtering.
+The output is scaled by M^N, so shift it to the target PCM word width.
+
 ```rust
 use cic_fixed::CicDecimationFilter;
 
@@ -34,13 +37,21 @@ let written = filter.process_block(&pdm, &mut pcm);
 assert_eq!(written, pcm.len());
 ```
 
+## Benchmark
+
+`cargo bench` runs a dependency-free host throughput benchmark for `process_block` and `process_sample`.
+Use it for relative comparisons; on Cortex-M0+, instruction count and on-target cycles are the metrics that matter.
+
 ## Upgrading from 0.5
 
 `process_sample` takes the sample by value.
 
 ```rust
-// 0.5
-filter.process_sample(&x);
-// 0.6
-filter.process_sample(x);
+use cic_fixed::CicDecimationFilter;
+
+let mut filter = CicDecimationFilter::<64, 5>::new();
+let x = 1;
+
+// 0.5: filter.process_sample(&x);
+filter.process_sample(x); // 0.6
 ```
