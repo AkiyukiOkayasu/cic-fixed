@@ -41,6 +41,8 @@ jobs:
     - uses: Swatinem/rust-cache@v2
     - name: Check all targets on MSRV
       run: cargo check --all-targets --verbose
+    - name: Run tests on MSRV
+      run: cargo test --lib --verbose
     - name: Build Cortex-M0+ on MSRV
       run: cargo build --release --target thumbv6m-none-eabi --verbose
 
