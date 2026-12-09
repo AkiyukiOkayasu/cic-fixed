@@ -1,19 +1,22 @@
-//! Benchmarks for the CIC filter.
+//! Dependency-free throughput benchmark.
 //!
-//! The block benchmarks model PDM to PCM use: a long run of +/-1 samples is
-//! filtered once per iteration, and only the decimated outputs are kept.
+//! Run with `cargo bench`.
+//! These are host measurements. The real target is Cortex-M0+, where instruction
+//! count and memory access matter more than host throughput.
 //!
-//! # Example
-//!
-//! ```
-//! cargo criterion
-//! ```
+//! The benchmark compares `process_block` with per-sample `process_sample` on a
+//! long run of PDM-like +/-1 samples.
+
+use std::hint::black_box;
+use std::time::{Duration, Instant};
 
 use cic_fixed::CicDecimationFilter;
-use criterion::{black_box, criterion_group, criterion_main, Criterion, Throughput};
 
-/// Number of input samples per benchmark iteration.
+/// Number of input samples per iteration.
 const SAMPLES: usize = 64 * 1024;
+
+/// Number of iterations per measurement. The best time is reported.
+const ROUNDS: usize = 200;
 
 fn pdm_input() -> Vec<i32> {
     let mut state = 0x1234_5678u32;
@@ -29,43 +32,49 @@ fn pdm_input() -> Vec<i32> {
         .collect()
 }
 
-fn block_benchmark<const M: usize, const N: usize>(c: &mut Criterion, name: &str) {
+fn bench_config<const M: usize, const N: usize>(name: &str) {
     let input = pdm_input();
     let mut output = vec![0i32; input.len() / M];
-    let mut group = c.benchmark_group(name);
-    group.throughput(Throughput::Elements(input.len() as u64));
 
-    group.bench_function("process_sample", |b| {
-        b.iter(|| {
-            let mut filter = CicDecimationFilter::<M, N>::new();
-            let mut n = 0;
-            for &x in black_box(&input) {
-                if let Some(y) = filter.process_sample(x) {
-                    output[n] = y;
-                    n += 1;
-                }
+    let mut best_block = Duration::MAX;
+    let mut best_sample = Duration::MAX;
+
+    for _ in 0..ROUNDS {
+        let mut filter = CicDecimationFilter::<M, N>::new();
+        let start = Instant::now();
+        let written = filter.process_block(black_box(&input), black_box(&mut output));
+        let elapsed = start.elapsed();
+        black_box(written);
+        best_block = best_block.min(elapsed);
+
+        let mut filter = CicDecimationFilter::<M, N>::new();
+        let mut written = 0;
+        let start = Instant::now();
+        for &x in black_box(&input) {
+            if let Some(y) = filter.process_sample(x) {
+                output[written] = y;
+                written += 1;
             }
-            black_box(n);
-            black_box(&output);
-        });
-    });
+        }
+        let elapsed = start.elapsed();
+        black_box(written);
+        best_sample = best_sample.min(elapsed);
+    }
+    black_box(&output);
 
-    group.bench_function("process_block", |b| {
-        b.iter(|| {
-            let mut filter = CicDecimationFilter::<M, N>::new();
-            let n = filter.process_block(black_box(&input), black_box(&mut output));
-            black_box(n);
-            black_box(&output);
-        });
-    });
+    let samples = input.len() as f64;
+    println!(
+        "{name:8} M={m:<3} N={n:<2} block={block:>8.3} ns/sample sample={sample:>8.3} ns/sample",
+        m = M,
+        n = N,
+        block = best_block.as_nanos() as f64 / samples,
+        sample = best_sample.as_nanos() as f64 / samples,
+    );
 }
 
-fn block_benchmarks(c: &mut Criterion) {
-    // Typical PDM microphone configuration: 3.072 MHz PDM, 48 kHz PCM.
-    block_benchmark::<64, 5>(c, "block_m64_n5");
-    // Lower order configuration for comparison.
-    block_benchmark::<32, 3>(c, "block_m32_n3");
+fn main() {
+    println!("best of {ROUNDS} rounds, {SAMPLES} samples per round");
+    bench_config::<64, 5>("pdm48k");
+    bench_config::<32, 3>("pdm32k");
+    bench_config::<4, 2>("small");
 }
-
-criterion_group!(benches, block_benchmarks);
-criterion_main!(benches);
