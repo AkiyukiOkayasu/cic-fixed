@@ -9,13 +9,13 @@
 //! use cic_fixed::CicDecimationFilter;
 //!
 //! let mut filter = CicDecimationFilter::<4, 2>::new();
-//! let result = filter.process(0);
+//! let result = filter.process_sample(0);
 //! assert!(result.is_none());
-//! let result = filter.process(1);
+//! let result = filter.process_sample(1);
 //! assert!(result.is_none());
-//! let result = filter.process(2);
+//! let result = filter.process_sample(2);
 //! assert!(result.is_none());
-//! let result = filter.process(3);
+//! let result = filter.process_sample(3);
 //! assert!(result.is_some());
 //! assert_eq!(result.unwrap(), 10);
 //! ```
@@ -30,7 +30,6 @@
 /// CIC decimation filter.  
 /// - `M` - Decimation factor  
 /// - `N` - Number of stages  
-#[derive(Clone, Copy, Debug)]
 pub struct CicDecimationFilter<const M: usize, const N: usize> {
     /// Counts down so the hot path compares against zero; `1` means the next sample produces output.
     countdown: usize,
@@ -58,26 +57,6 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
         }
     }
 
-    /// Process the input and return the output when the decimator is ready to output a value.     
-    ///
-    /// This is kept for compatibility. Prefer [`Self::process`] for new code.
-    ///
-    /// # Arguments
-    ///
-    /// * `input` - The input to filter.
-    ///
-    /// # Returns
-    ///
-    /// The output of the filter.
-    ///
-    /// The output range is Input range * (M^N). For example, if Input range is +/-1, M is 4, and N is 2, the output range is +/-16.
-    /// When the decimator is ready to output a value, it will return `Some(output)`. Otherwise, it will return `None`.
-    #[inline]
-    #[must_use]
-    pub fn process_sample(&mut self, input: &i32) -> Option<i32> {
-        self.process(*input)
-    }
-
     /// Process one input sample and return the output when the decimator is ready.
     ///
     /// # Arguments
@@ -87,9 +66,10 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
     /// # Returns
     ///
     /// `Some(output)` once every `M` input samples, otherwise `None`.
+    /// The output range is Input range * (M^N). For example, if Input range is +/-1, M is 4, and N is 2, the output range is +/-16.
     #[inline]
     #[must_use]
-    pub fn process(&mut self, input: i32) -> Option<i32> {
+    pub fn process_sample(&mut self, input: i32) -> Option<i32> {
         let output = integrate(&mut self.integrators, input);
 
         self.countdown -= 1;
@@ -99,26 +79,6 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
         } else {
             None
         }
-    }
-
-    /// Process exactly `M` input samples and return one decimated output.
-    ///
-    /// This is the fastest path for block oriented processing such as a PDM to PCM conversion.
-    /// The filter is left at a frame boundary, so a pending [`Self::process_sample`] phase is discarded.
-    ///
-    /// # Arguments
-    ///
-    /// * `input` - Exactly `M` input samples.
-    ///
-    /// # Returns
-    ///
-    /// The decimated output of the frame.
-    #[inline]
-    #[must_use]
-    pub fn process_frame(&mut self, input: &[i32; M]) -> i32 {
-        let output = integrate_frame(&mut self.integrators, input);
-        self.countdown = M;
-        differentiate(&mut self.differentiators, output)
     }
 
     /// Process whole decimation frames in `input` and write one output per frame to `output`.
@@ -160,11 +120,6 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
         }
         self.countdown = M;
         written
-    }
-
-    /// Reset the internal state to the initial state.
-    pub fn reset(&mut self) {
-        *self = Self::new();
     }
 
     /// Returns the number of bits increased by passing through the CIC decimation filter.
@@ -241,98 +196,65 @@ mod tests {
     #[test]
     fn cic_decimation_test() {
         let mut filter = CicDecimationFilter::<4, 2>::new();
-        let result = filter.process_sample(&0);
+        let result = filter.process_sample(0);
         assert!(result.is_none());
-        let result = filter.process_sample(&1);
+        let result = filter.process_sample(1);
         assert!(result.is_none());
-        let result = filter.process_sample(&2);
+        let result = filter.process_sample(2);
         assert!(result.is_none());
-        let result = filter.process_sample(&3);
+        let result = filter.process_sample(3);
         assert!(result.is_some());
         assert_eq!(result.unwrap(), 10);
 
-        let result = filter.process_sample(&2);
+        let result = filter.process_sample(2);
         assert!(result.is_none());
-        let result = filter.process_sample(&-1);
+        let result = filter.process_sample(-1);
         assert!(result.is_none());
-        let result = filter.process_sample(&-2);
+        let result = filter.process_sample(-2);
         assert!(result.is_none());
-        let result = filter.process_sample(&1);
+        let result = filter.process_sample(1);
         assert!(result.is_some());
         assert_eq!(result.unwrap(), 16);
 
-        let result = filter.process_sample(&2);
+        let result = filter.process_sample(2);
         assert!(result.is_none());
-        let result = filter.process_sample(&-1);
+        let result = filter.process_sample(-1);
         assert!(result.is_none());
-        let result = filter.process_sample(&-2);
+        let result = filter.process_sample(-2);
         assert!(result.is_none());
-        let result = filter.process_sample(&1);
+        let result = filter.process_sample(1);
         assert!(result.is_some());
         assert_eq!(result.unwrap(), 0);
 
-        let result = filter.process_sample(&2);
+        let result = filter.process_sample(2);
         assert!(result.is_none());
-        let result = filter.process_sample(&-1);
+        let result = filter.process_sample(-1);
         assert!(result.is_none());
-        let result = filter.process_sample(&-2);
+        let result = filter.process_sample(-2);
         assert!(result.is_none());
-        let result = filter.process_sample(&1);
+        let result = filter.process_sample(1);
         assert!(result.is_some());
         assert_eq!(result.unwrap(), 0);
 
-        let result = filter.process_sample(&0);
+        let result = filter.process_sample(0);
         assert!(result.is_none());
-        let result = filter.process_sample(&1);
+        let result = filter.process_sample(1);
         assert!(result.is_none());
-        let result = filter.process_sample(&2);
+        let result = filter.process_sample(2);
         assert!(result.is_none());
-        let result = filter.process_sample(&3);
+        let result = filter.process_sample(3);
         assert!(result.is_some());
         assert_eq!(result.unwrap(), 8);
 
-        let result = filter.process_sample(&3);
+        let result = filter.process_sample(3);
         assert!(result.is_none());
-        let result = filter.process_sample(&3);
+        let result = filter.process_sample(3);
         assert!(result.is_none());
-        let result = filter.process_sample(&-2);
+        let result = filter.process_sample(-2);
         assert!(result.is_none());
-        let result = filter.process_sample(&1);
+        let result = filter.process_sample(1);
         assert!(result.is_some());
         assert_eq!(result.unwrap(), 32);
-    }
-
-    #[test]
-    fn process_matches_process_sample() {
-        let input = [0, 1, 2, 3, 2, -1, -2, 1, 2, -1, -2, 1, 0, 1, 2, 3];
-        let mut by_sample = CicDecimationFilter::<4, 2>::new();
-        let mut by_value = CicDecimationFilter::<4, 2>::new();
-        for &x in &input {
-            assert_eq!(by_sample.process_sample(&x), by_value.process(x));
-        }
-    }
-
-    #[test]
-    fn process_frame_matches_process_sample() {
-        let input = [0, 1, 2, 3, 2, -1, -2, 1, 2, -1, -2, 1, 0, 1, 2, 3];
-        let mut by_sample = CicDecimationFilter::<4, 2>::new();
-        let mut by_frame = CicDecimationFilter::<4, 2>::new();
-
-        let mut expected = [0; 4];
-        let mut n = 0;
-        for &x in &input {
-            if let Some(y) = by_sample.process_sample(&x) {
-                expected[n] = y;
-                n += 1;
-            }
-        }
-
-        let mut actual = [0; 4];
-        for (i, chunk) in input.chunks_exact(4).enumerate() {
-            actual[i] = by_frame.process_frame(chunk.try_into().unwrap());
-        }
-
-        assert_eq!(actual[..n], expected[..n]);
     }
 
     #[test]
@@ -344,7 +266,7 @@ mod tests {
         let mut expected = [0; 8];
         let mut n = 0;
         for &x in &input {
-            if let Some(y) = by_sample.process_sample(&x) {
+            if let Some(y) = by_sample.process_sample(x) {
                 expected[n] = y;
                 n += 1;
             }
@@ -356,21 +278,14 @@ mod tests {
         assert_eq!(actual, expected);
     }
 
-    fn assert_frame_paths_match<const M: usize, const N: usize>(input: &[i32]) {
+    fn assert_block_matches_sample<const M: usize, const N: usize>(input: &[i32]) {
         let mut by_sample = CicDecimationFilter::<M, N>::new();
         let mut expected = Vec::new();
         for &x in input {
-            if let Some(y) = by_sample.process_sample(&x) {
+            if let Some(y) = by_sample.process_sample(x) {
                 expected.push(y);
             }
         }
-
-        let mut by_frame = CicDecimationFilter::<M, N>::new();
-        let mut actual = Vec::new();
-        for frame in input.chunks_exact(M) {
-            actual.push(by_frame.process_frame(frame.try_into().unwrap()));
-        }
-        assert_eq!(actual, expected);
 
         let mut by_block = CicDecimationFilter::<M, N>::new();
         let mut block = vec![0; input.len() / M];
@@ -380,14 +295,14 @@ mod tests {
     }
 
     #[test]
-    fn frame_paths_handle_unroll_remainders() {
+    fn block_handles_unroll_remainders() {
         let input: Vec<i32> = (0..63).map(|i| (i % 5) - 2).collect();
-        assert_frame_paths_match::<1, 2>(&input[..21]);
-        assert_frame_paths_match::<3, 2>(&input[..21]);
-        assert_frame_paths_match::<7, 3>(&input);
-        assert_frame_paths_match::<32, 3>(&input);
+        assert_block_matches_sample::<1, 2>(&input[..21]);
+        assert_block_matches_sample::<3, 2>(&input[..21]);
+        assert_block_matches_sample::<7, 3>(&input);
+        assert_block_matches_sample::<32, 3>(&input);
         let input: Vec<i32> = (0..64 * 3).map(|i| (i % 5) - 2).collect();
-        assert_frame_paths_match::<64, 5>(&input);
+        assert_block_matches_sample::<64, 5>(&input);
     }
 
     #[test]
@@ -404,21 +319,11 @@ mod tests {
     }
 
     #[test]
-    fn reset_test() {
-        let mut filter = CicDecimationFilter::<4, 2>::new();
-        for _ in 0..10 {
-            let _ = filter.process(1);
-        }
-        filter.reset();
-        assert_eq!(filter.process_frame(&[1; 4]), 10);
-    }
-
-    #[test]
     fn overflow_test() {
         let mut filter = CicDecimationFilter::<4, 2>::new();
 
         for _ in 0..1000 {
-            let _ = filter.process_sample(&i32::MAX);
+            let _ = filter.process_sample(i32::MAX);
         }
     }
 
@@ -431,22 +336,22 @@ mod tests {
         let mut filter = CicDecimationFilter::<4, 2>::new();
 
         for _ in 0..1000 {
-            let _result = filter.process_sample(&1);
+            let _result = filter.process_sample(1);
         }
 
         for _ in 0..10 {
-            if let Some(output) = filter.process_sample(&1) {
+            if let Some(output) = filter.process_sample(1) {
                 println!("{}", output);
                 assert!(output == 16); //4^2
             }
         }
 
         for _ in 0..1000 {
-            let _result = filter.process_sample(&-1);
+            let _result = filter.process_sample(-1);
         }
 
         for _ in 0..10 {
-            if let Some(output) = filter.process_sample(&-1) {
+            if let Some(output) = filter.process_sample(-1) {
                 println!("{}", output);
                 assert!(output == -16); //4^2
             }

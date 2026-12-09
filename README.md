@@ -18,8 +18,8 @@ No setup is needed.
 
 ## PDM to PCM
 
-For PDM to PCM conversion, pass whole decimation frames to `process_block` or `process_frame`.
-The block paths remove the per-sample decimation branch and keep the integrator state in registers,
+For PDM to PCM conversion, pass whole decimation frames to `process_block`.
+The block path removes the per-sample decimation branch and keeps the integrator state in registers,
 which roughly halves the Cortex-M0+ instructions per input sample compared with calling
 `process_sample` for every bit.
 

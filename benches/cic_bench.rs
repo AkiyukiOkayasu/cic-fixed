@@ -29,20 +29,6 @@ fn pdm_input() -> Vec<i32> {
         .collect()
 }
 
-fn cic_decimation_benchmark(c: &mut Criterion) {
-    let mut filter = CicDecimationFilter::<64, 5>::new();
-    c.bench_function("cic", |b| {
-        b.iter(|| {
-            if let Some(_x) = filter.process_sample(black_box(&1)) {
-                // do nothing
-            }
-            if let Some(_x) = filter.process_sample(black_box(&-1)) {
-                // do nothing
-            }
-        })
-    });
-}
-
 fn block_benchmark<const M: usize, const N: usize>(c: &mut Criterion, name: &str) {
     let input = pdm_input();
     let mut output = vec![0i32; input.len() / M];
@@ -54,38 +40,10 @@ fn block_benchmark<const M: usize, const N: usize>(c: &mut Criterion, name: &str
             let mut filter = CicDecimationFilter::<M, N>::new();
             let mut n = 0;
             for &x in black_box(&input) {
-                if let Some(y) = filter.process_sample(&x) {
+                if let Some(y) = filter.process_sample(x) {
                     output[n] = y;
                     n += 1;
                 }
-            }
-            black_box(n);
-            black_box(&output);
-        });
-    });
-
-    group.bench_function("process", |b| {
-        b.iter(|| {
-            let mut filter = CicDecimationFilter::<M, N>::new();
-            let mut n = 0;
-            for &x in black_box(&input) {
-                if let Some(y) = filter.process(x) {
-                    output[n] = y;
-                    n += 1;
-                }
-            }
-            black_box(n);
-            black_box(&output);
-        });
-    });
-
-    group.bench_function("process_frame", |b| {
-        b.iter(|| {
-            let mut filter = CicDecimationFilter::<M, N>::new();
-            let mut n = 0;
-            for frame in black_box(&input).chunks_exact(M) {
-                output[n] = filter.process_frame(frame.try_into().unwrap());
-                n += 1;
             }
             black_box(n);
             black_box(&output);
@@ -109,5 +67,5 @@ fn block_benchmarks(c: &mut Criterion) {
     block_benchmark::<32, 3>(c, "block_m32_n3");
 }
 
-criterion_group!(benches, cic_decimation_benchmark, block_benchmarks);
+criterion_group!(benches, block_benchmarks);
 criterion_main!(benches);
