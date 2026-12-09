@@ -36,9 +36,13 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - uses: dtolnay/rust-toolchain@1.68.2
+      with:
+        targets: thumbv6m-none-eabi
     - uses: Swatinem/rust-cache@v2
     - name: Check all targets on MSRV
       run: cargo check --all-targets --verbose
+    - name: Build Cortex-M0+ on MSRV
+      run: cargo build --release --target thumbv6m-none-eabi --verbose
 
   embedded:
 
