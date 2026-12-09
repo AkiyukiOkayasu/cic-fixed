@@ -86,7 +86,8 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
     /// The function consumes `written * M` input samples.
     /// A trailing partial frame is not processed; pass it again with the next block.
     /// Frames that do not fit in `output` are not consumed.
-    /// The filter is left at a frame boundary, so a pending [`Self::process_sample`] phase is discarded.
+    /// The filter must be at a frame boundary. Finish a frame left pending by
+    /// [`Self::process_sample`] before calling this method.
     /// This is the fastest path for block oriented processing such as a PDM to PCM conversion.
     ///
     /// # Arguments
@@ -97,6 +98,10 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
     /// # Returns
     ///
     /// The number of outputs written.
+    ///
+    /// # Panics
+    ///
+    /// Panics in debug builds if the filter is not at a frame boundary.
     ///
     /// # Example
     ///
@@ -112,6 +117,8 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
     #[inline]
     #[must_use]
     pub fn process_block(&mut self, input: &[i32], output: &mut [i32]) -> usize {
+        debug_assert_eq!(self.countdown, M, "process_block requires a frame boundary");
+
         let mut written = 0;
         for (frame, out) in input.chunks_exact(M).zip(output.iter_mut()) {
             let frame: &[i32; M] = frame.try_into().expect("chunk size is M");
@@ -119,7 +126,6 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
             *out = differentiate(&mut self.differentiators, integrated);
             written += 1;
         }
-        self.countdown = M;
         written
     }
 
@@ -338,6 +344,16 @@ mod tests {
         let mut second = [0; 1];
         assert_eq!(filter.process_block(&next, &mut second), 1);
         assert_eq!(second[0], expected[1]);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "process_block requires a frame boundary")]
+    fn process_block_requires_frame_boundary() {
+        let mut filter = CicDecimationFilter::<4, 2>::new();
+        let _ = filter.process_sample(1);
+        let mut output = [0; 1];
+        let _ = filter.process_block(&[0; 4], &mut output);
     }
 
     #[test]
