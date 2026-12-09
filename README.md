@@ -20,8 +20,8 @@ No setup is needed.
 
 For PDM to PCM conversion, pass whole decimation frames to `process_block`.
 The block path removes the per-sample decimation branch and keeps the integrator state in registers,
-which roughly halves the Cortex-M0+ instructions per input sample compared with calling
-`process_sample` for every bit.
+which roughly halves the Cortex-M0+ instructions per input sample for M=64, N=5
+compared with calling `process_sample` for every bit.
 
 ```rust
 use cic_fixed::CicDecimationFilter;
@@ -32,4 +32,15 @@ let pdm = [1i32; 64 * 32];
 let mut pcm = [0i32; 32];
 let written = filter.process_block(&pdm, &mut pcm);
 assert_eq!(written, pcm.len());
+```
+
+## Upgrading from 0.5
+
+`process_sample` takes the sample by value.
+
+```rust
+// 0.5
+filter.process_sample(&x);
+// 0.6
+filter.process_sample(x);
 ```

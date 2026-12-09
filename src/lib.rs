@@ -83,7 +83,8 @@ impl<const M: usize, const N: usize> CicDecimationFilter<M, N> {
 
     /// Process whole decimation frames in `input` and write one output per frame to `output`.
     ///
-    /// Input samples that do not fill a complete frame are ignored.
+    /// The function consumes `written * M` input samples.
+    /// A trailing partial frame is not processed; pass it again with the next block.
     /// Frames that do not fit in `output` are not consumed.
     /// The filter is left at a frame boundary, so a pending [`Self::process_sample`] phase is discarded.
     /// This is the fastest path for block oriented processing such as a PDM to PCM conversion.
@@ -316,6 +317,27 @@ mod tests {
         let mut output = [0; 2];
         assert_eq!(filter.process_block(&input[8..], &mut output), 2);
         assert_eq!(output, [16, 16]);
+    }
+
+    #[test]
+    fn process_block_leaves_partial_frame_for_next_call() {
+        let stream: Vec<i32> = (0..128).map(|i| (i % 5) - 2).collect();
+        let mut reference = CicDecimationFilter::<64, 5>::new();
+        let mut expected = [0; 2];
+        assert_eq!(reference.process_block(&stream, &mut expected), 2);
+
+        let mut filter = CicDecimationFilter::<64, 5>::new();
+        let mut first = [0; 1];
+        assert_eq!(filter.process_block(&stream[..70], &mut first), 1);
+        assert_eq!(first[0], expected[0]);
+
+        // The 6 sample tail of the first buffer is prepended to the next block.
+        let mut next = [0; 64];
+        next[..6].copy_from_slice(&stream[64..70]);
+        next[6..].copy_from_slice(&stream[70..128]);
+        let mut second = [0; 1];
+        assert_eq!(filter.process_block(&next, &mut second), 1);
+        assert_eq!(second[0], expected[1]);
     }
 
     #[test]
